@@ -1,6 +1,6 @@
 [package]
 name = "claude-agent-bar"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Tiny Windows taskbar bar that shows the status of every Claude Code session"
 
