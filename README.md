@@ -39,9 +39,9 @@ One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no 
 </table>
 
 <p align="center">
-  <img src="docs/readme/bar-compact.png" width="222" alt="Compact mode: only the animals, no labels">
+  <img src="docs/readme/bar-compact.png" width="222" alt="Labels turned off: only the animals">
   <br>
-  <sub><b>Compact mode</b>: just the animals, for a busy taskbar. Hover one to see what it's doing.</sub>
+  <sub><b>Labels off</b>: just the animals, for a busy taskbar. Hover one to see what it's doing.</sub>
 </p>
 
 > The interface (labels, popup, settings) is in French for now.
