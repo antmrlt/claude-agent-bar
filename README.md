@@ -1,126 +1,142 @@
-# claude-agent-bar
+<p align="center">
+  <img src="docs/readme/hero.svg" width="200" alt="Pixel-art octopus">
+</p>
 
-A tiny, transparent bar that sits on the Windows taskbar and shows what every running Claude Code session is doing. Each agent gets a pixel-art octopus, colored by its state.
+<h1 align="center">claude-agent-bar</h1>
 
-![The bar tracking a session](docs/capture.png)
+<p align="center">
+  <b>Every Claude Code session, at a glance, right on your Windows taskbar.</b>
+</p>
 
-It is plain Rust on Win32 and Direct2D: no runtime, no embedded browser. One small `.exe` is both the bar and the hook command Claude Code calls.
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/Rust-native-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/runtime-none-3DBE7A?style=flat-square" alt="No runtime">
+  <img src="https://img.shields.io/badge/Claude%20Code-hooks-D97757?style=flat-square" alt="Claude Code hooks">
+</p>
 
-## Features
+<p align="center">
+  <img src="docs/capture.png" alt="The bar sitting on the Windows taskbar, tracking a session">
+</p>
 
-- **Live status at a glance.** Working, waiting for you, done, idle or stalled, for every session, whether it runs in a terminal, an IDE or the Claude desktop app.
-- **Live conversation popup.** Click an agent to read its conversation as it happens: your prompts, Claude's thinking, tool calls and replies.
-- **Subagents included.** Subagents started with the Agent tool show up next to their session. Click one to follow its own conversation. Gemini runs started with `agy -p` are tracked too.
-- **Agents without a terminal.** Start a new agent from the bar, chat with it in the popup, and approve or deny its permission requests from there.
-- **Plan quota.** Optionally shows how much of your 5-hour or 7-day Claude plan window is used.
-- **Stays out of the way.** Hides itself during games, full-screen video and presentations, and respects the Windows "animation effects" setting.
+Each running agent is a little pixel octopus sitting on your taskbar. It turns blue while Claude works, orange when it needs you, green when it's done. Click it to read the conversation live.
+
+One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no runtime, no browser.
+
+## Highlights
+
+|   |   |
+|---|---|
+| 🐙 **Status at a glance** | Working, waiting, done, idle or stalled, for every session: terminal, IDE or the Claude desktop app. |
+| 💬 **Live conversation** | Click an agent to read its prompts, thinking, tool calls and replies as they happen. |
+| 🧩 **Subagents too** | Subagents show up next to their session. Click one to follow its own conversation. Gemini runs (`agy -p`) are tracked as well. |
+| ⌨️ **Agents without a terminal** | Start an agent from the bar, chat with it in the popup, allow or deny its permission requests in one click. |
+| 📊 **Plan quota** | See how much of your 5-hour or 7-day Claude plan window is used. |
+| 🫥 **Never in the way** | Hides during games, full-screen video and presentations. Respects the Windows animation setting. |
 
 ## States
 
-| State | Color | Set by (Claude Code hook) |
-|---|---|---|
-| Working | blue `#4C8DF6` | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` |
-| Waiting | orange `#F5A524` | `Notification` (permission prompt or question) |
-| Done | green `#3DBE7A` | `Stop` |
-| Idle | gray `#8A8F98` | `SessionStart` |
-| Stalled | red `#E5484D` | "working" with no event for 15 minutes |
+| | State | Triggered by |
+|:-:|---|---|
+| <img src="docs/readme/state-work.svg" width="36"> | **Working** | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` |
+| <img src="docs/readme/state-wait.svg" width="36"> | **Waiting for you** | `Notification` (permission prompt or question) |
+| <img src="docs/readme/state-done.svg" width="36"> | **Done** | `Stop` |
+| <img src="docs/readme/state-idle.svg" width="36"> | **Idle** | `SessionStart` |
+| <img src="docs/readme/state-error.svg" width="36"> | **Stalled** | Still "working" after 15 minutes without any event |
 
-The visual design is called **Mica Pill**. The full spec (in French) is in [docs/design.md](docs/design.md).
+## Pick your animal
 
-## Requirements
+<p align="center">
+  <img src="docs/readme/animals.svg" width="640" alt="Octopus, cat, fox, frog, crab, owl and rabbit">
+</p>
 
-- Windows 10 or 11
-- [Claude Code](https://docs.claude.com/en/docs/claude-code)
-- Rust, through [rustup](https://rustup.rs), to build it
+Keep the octopus for everyone, or give each project its own animal and color. A project always gets the same animal by default, so you learn to recognize it.
 
-## Build
+## Quick start
 
-The GNU toolchain is enough, so the Visual Studio build tools are not needed:
+You need Windows 10 or 11, [Claude Code](https://docs.claude.com/en/docs/claude-code) and [Rust](https://rustup.rs). The GNU toolchain is enough, no Visual Studio required.
 
 ```powershell
-rustup default stable-x86_64-pc-windows-gnu
+git clone https://github.com/antmrlt/claude-agent-bar
+cd claude-agent-bar
 cargo build --release
-cargo test
-```
-
-The binary ends up in `target\release\claude-agent-bar.exe`.
-
-## Install
-
-```powershell
 .\target\release\claude-agent-bar.exe install
 ```
 
-This command:
+That's it. The bar starts, and will start with Windows from now on. Restart any Claude Code session that was already open so it gets picked up.
 
-1. copies the exe to `%LOCALAPPDATA%\Programs\claude-agent-bar\`;
-2. adds the hooks to `~/.claude/settings.json`, after saving the old file as `settings.json.agent-bar.bak`;
-3. sets itself as Claude Code's status line, if you don't already have one, so the bar can read your plan quota;
-4. registers the bar to start with Windows;
-5. starts the bar.
+<details>
+<summary><b>What <code>install</code> does</b></summary>
 
-Sessions that were already open must be restarted before they show up.
+1. Copies the exe to `%LOCALAPPDATA%\Programs\claude-agent-bar\`.
+2. Adds its hooks to `~/.claude/settings.json`, after backing up the old file as `settings.json.agent-bar.bak`.
+3. Becomes Claude Code's status line if you don't have one yet, so the bar can read your plan quota.
+4. Registers the bar to start with Windows.
+5. Starts the bar.
 
-To update, quit the bar from its right-click menu and run `install` again. To remove the hooks, the status line and the startup entry:
+To update: quit the bar from its menu, rebuild, run `install` again.
+To remove everything: `claude-agent-bar.exe uninstall`.
 
-```powershell
-claude-agent-bar.exe uninstall
-```
+</details>
 
-## Usage
+## Using it
 
-The bar is pinned to the taskbar (left, center or right, set in the settings) and cannot be dragged.
+- **Hover** an agent to see its latest action, like `Edit users.ts`.
+- **Click** an agent to open its conversation above the bar. It follows the transcript as it grows and stays pinned to the bottom unless you scroll up.
+- **Click a subagent** (the small octopus next to its session) to follow what that subagent is doing.
+- **Right-click** for the menu: new agent, remove an agent, clear finished ones, settings, quit.
 
-- **Hover** an agent to see its latest action, for example `Edit users.ts`.
-- **Left-click** an agent to open the conversation popup above the bar. It reads the session transcript as it grows and stays scrolled to the bottom unless you scroll up. Tool calls get a green, red or orange dot for success, error or still running. Sessions started elsewhere (terminal, IDE, desktop app) are read-only; you reply in their own window.
-- **Left-click a subagent** (the smaller octopus next to its session) to follow that subagent's own conversation, read-only.
-- **Right-click** for the menu: new agent, remove an agent, clear finished agents, settings, quit.
+Sessions started elsewhere are read-only in the popup; you answer them in their own window.
 
 ### Agents started from the bar
 
-Right-click › **New agent…**, then pick a folder. The agent appears in the bar and its popup opens with a text box.
+Right-click › **New agent…** and pick a folder. The agent joins the bar and its popup opens with a text box.
 
-- Each message runs `claude -p` in the background (`--session-id` the first time, `--resume` after that).
-- When Claude asks a question, answer in the text box.
-- When it asks for permission (Bash, Edit…), an **Allow / Deny** card appears in the popup, through the `PermissionRequest` hook.
-- While it works, `Esc` or the stop button stops it. Otherwise `Esc` closes the popup.
+- Each message runs `claude -p` in the background, then `--resume` keeps the conversation going.
+- Questions are answered in the text box.
+- Permission requests (Bash, Edit…) appear as an **Allow / Deny** card.
+- `Esc` or the stop button interrupts it while it works.
 
-You can run several of them at once.
+Run as many as you like.
 
 ## Settings
 
-Right-click › **Settings…**, or run `claude-agent-bar.exe settings`. A live preview of the bar, with your real agents, sits at the top. Changes are saved right away to `~/.claude/agent-bar-settings.json`, and the bar picks them up within a second.
+Right-click › **Settings…**, or `claude-agent-bar.exe settings`. A live preview with your real agents sits on top, and every change applies within a second.
 
-| Tab | What you can change |
+| Tab | Options |
 |---|---|
-| General | Start with Windows, install or remove the hooks, restart or quit the bar, path to the `claude` executable, version |
-| Appearance | Theme (Auto follows the taskbar, Dark, Light), size (24 or 36 px avatars), position, animations, quota display (off, text, ring or a filling mascot) |
-| Agents | Open the popup on click or on hover, maximum number of agents shown (extras collapse into `+N`; waiting agents always stay visible), hide idle sessions, auto-remove finished agents, delay before "no news" |
-| Projects | One octopus for everyone, or one animal per project (octopus, cat, fox, frog, crab, owl, rabbit), plus each project's display name, animal and color |
-| Notifications | A Windows notification when an agent is waiting or done, with a choice of sound |
+| **General** | Start with Windows · hooks · restart or quit · path to `claude` |
+| **Appearance** | Theme (auto, dark, light) · size · position · animations · quota (off, text, ring, filling mascot) |
+| **Agents** | Popup on click or hover · max agents shown (extras fold into `+N`) · hide idle · auto-remove finished · "no news" delay |
+| **Projects** | Animal, color and display name per project |
+| **Notifications** | Windows notification when an agent waits or finishes, with a sound of your choice |
 
-Without a settings file, the bar uses its defaults: an orange octopus for everyone, auto theme, compact size, centered. A tray icon appears only when notifications are on: click it for settings, right-click for the menu.
+Settings live in `~/.claude/agent-bar-settings.json`.
 
 ## How it works
 
-```
-Claude Code ──hook (JSON on stdin)──▶ claude-agent-bar.exe hook
-                                              │
-                                              ▼
-                              ~/.claude/agent-status/<session_id>.json
-                                              │
-                               read every 500 ms
-                                              ▼
-                                   claude-agent-bar.exe (the bar)
+```mermaid
+flowchart LR
+    CC["Claude Code"] -- "hook event<br/>(JSON on stdin)" --> H["claude-agent-bar.exe hook"]
+    H -- writes --> S[("~/.claude/agent-status/<br/>&lt;session&gt;.json")]
+    S -- "read every 500 ms" --> B["claude-agent-bar.exe<br/>(the bar)"]
+    T[("session transcripts<br/>+ subagents/*.jsonl")] -- "live read" --> B
 ```
 
-- `claude-agent-bar.exe hook` is called by Claude Code on every event, with a JSON payload on stdin. It updates the session's state file and prints nothing.
-- `claude-agent-bar.exe` with no argument runs the bar, which reads that folder every 500 ms.
-- `claude-agent-bar.exe statusline` is the status line command. It copies your plan quota to `agent-status/quota.json` and prints a short line in the terminal.
-- `SessionEnd` deletes the state file. Files with no update for 12 hours are deleted too.
-- Subagents are found in Claude Code's own `<session>/subagents/agent-*.jsonl` files, next to the session transcript.
+The same exe plays every role:
 
-A state file looks like this (times are Unix seconds):
+| Command | Role |
+|---|---|
+| `claude-agent-bar.exe` | Runs the bar |
+| `claude-agent-bar.exe hook` | Called by Claude Code on each event; updates the session's state file |
+| `claude-agent-bar.exe statusline` | Status line command; saves your plan quota for the bar |
+| `claude-agent-bar.exe settings` | Opens the settings window |
+| `claude-agent-bar.exe install` / `uninstall` | Sets everything up, or removes it |
+
+<details>
+<summary><b>State file format</b></summary>
+
+One file per session in `~/.claude/agent-status/`. Times are Unix seconds. `SessionEnd` deletes it, and files without news for 12 hours are cleaned up.
 
 ```json
 {
@@ -135,29 +151,48 @@ A state file looks like this (times are Unix seconds):
 }
 ```
 
-### Environment variables
+</details>
+
+<details>
+<summary><b>Environment variables</b></summary>
 
 | Variable | Overrides |
 |---|---|
-| `CLAUDE_AGENT_BAR_DIR` | The state folder (`~/.claude/agent-status`) |
-| `CLAUDE_AGENT_BAR_SETTINGS` | The settings file (`~/.claude/agent-bar-settings.json`) |
+| `CLAUDE_AGENT_BAR_DIR` | The state folder |
+| `CLAUDE_AGENT_BAR_SETTINGS` | The settings file |
 
-Both are handy for testing without touching your real setup.
+Handy for testing without touching your real setup.
 
-## Project layout
+</details>
+
+<details>
+<summary><b>Project layout</b></summary>
 
 | File | Role |
 |---|---|
-| `src/main.rs` | Entry point, dispatches the subcommands |
-| `src/bar.rs` | The bar window: layout, drawing, animations, input |
-| `src/popup.rs` | The conversation popup and the composer for owned agents |
-| `src/transcript.rs` | Incremental reader for Claude Code `.jsonl` transcripts |
-| `src/markdown.rs` | Markdown rendering inside the popup |
-| `src/subagents.rs` | Claude and Gemini subagent detection |
-| `src/hook.rs` | The `hook` subcommand |
-| `src/status.rs` | Session state files |
-| `src/owned.rs` | Agents started from the bar and their permission requests |
-| `src/quota.rs` | Plan quota and the `statusline` subcommand |
-| `src/settings.rs`, `src/settings_ui.rs` | Settings file and settings window |
-| `src/install.rs` | `install` and `uninstall` |
-| `src/octo.rs` | Pixel-art avatars |
+| `src/bar.rs` | The bar: layout, drawing, animations, input |
+| `src/popup.rs` | Conversation popup and composer |
+| `src/transcript.rs` | Incremental `.jsonl` transcript reader |
+| `src/markdown.rs` | Markdown rendering in the popup |
+| `src/subagents.rs` | Claude and Gemini subagents |
+| `src/hook.rs` · `src/status.rs` | Hook command and state files |
+| `src/owned.rs` | Agents started from the bar, permission requests |
+| `src/quota.rs` | Plan quota and status line |
+| `src/settings.rs` · `src/settings_ui.rs` | Settings file and window |
+| `src/install.rs` | Install and uninstall |
+| `src/octo.rs` | The pixel animals |
+
+Design spec (French): [docs/design.md](docs/design.md).
+
+</details>
+
+## Development
+
+```powershell
+cargo test
+cargo build --release
+```
+
+<p align="center">
+  <img src="docs/readme/state-done.svg" width="36" alt="">
+</p>
