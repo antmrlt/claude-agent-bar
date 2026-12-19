@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+build/
+dist/
+*.spec
+
+# .NET
+bin/
+obj/
+*.user
+
+# Éditeurs et système
+.vscode/
+.idea/
+Thumbs.db
+
+# Rust
+/target/
