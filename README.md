@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/bar.png" width="806" alt="The bar on the Windows taskbar: four sessions (idle, done, working with a subagent, waiting for an answer) and the plan quota ring">
+  <img src="docs/readme/bar.png" width="560" alt="The bar on the Windows taskbar: four sessions (idle, done, working with a subagent, waiting for an answer) and the plan quota ring">
 </p>
 
 Each running agent is a little pixel animal sitting on your taskbar. It turns blue while Claude works, orange when it needs you, green when it's done. Click it to read the conversation live.
@@ -27,7 +27,7 @@ One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no 
 
 <table>
   <tr>
-    <td width="55%" valign="top">
+    <td width="50%" valign="top">
       <img src="docs/readme/popup.png" alt="Conversation popup above the bar, showing the prompt, Claude's thinking, tool calls and its reply">
     </td>
     <td valign="top">
@@ -39,7 +39,7 @@ One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no 
 </table>
 
 <p align="center">
-  <img src="docs/readme/bar-compact.png" width="222" alt="Compact mode: only the animals, no labels">
+  <img src="docs/readme/bar-compact.png" width="160" alt="Compact mode: only the animals, no labels">
   <br>
   <sub><b>Compact mode</b>: just the animals, for a busy taskbar. Hover one to see what it's doing.</sub>
 </p>
