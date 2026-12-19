@@ -16,12 +16,35 @@
 </p>
 
 <p align="center">
-  <img src="docs/capture.png" alt="The bar sitting on the Windows taskbar, tracking a session">
+  <img src="docs/readme/bar.png" width="806" alt="The bar on the Windows taskbar: four sessions (idle, done, working with a subagent, waiting for an answer) and the plan quota ring">
 </p>
 
-Each running agent is a little pixel octopus sitting on your taskbar. It turns blue while Claude works, orange when it needs you, green when it's done. Click it to read the conversation live.
+Each running agent is a little pixel animal sitting on your taskbar. It turns blue while Claude works, orange when it needs you, green when it's done. Click it to read the conversation live.
 
 One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no runtime, no browser.
+
+## See it
+
+<table>
+  <tr>
+    <td width="55%" valign="top">
+      <img src="docs/readme/popup.png" alt="Conversation popup above the bar, showing the prompt, Claude's thinking, tool calls and its reply">
+    </td>
+    <td valign="top">
+      <b>Click an agent, read along.</b><br><br>
+      The popup opens right above the bar and follows the session as it runs: your prompt, Claude's thinking, each tool call with a status dot, and the replies rendered as Markdown.<br><br>
+      It stays pinned to the latest message unless you scroll up. Subagents get their own popup.
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/readme/bar-compact.png" width="222" alt="Compact mode: only the animals, no labels">
+  <br>
+  <sub><b>Compact mode</b>: just the animals, for a busy taskbar. Hover one to see what it's doing.</sub>
+</p>
+
+> The interface (labels, popup, settings) is in French for now.
 
 ## Highlights
 
