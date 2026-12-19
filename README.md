@@ -80,7 +80,17 @@ Keep the octopus for everyone, or give each project its own animal and color. A 
 
 ## Quick start
 
-You need Windows 10 or 11, [Claude Code](https://docs.claude.com/en/docs/claude-code) and [Rust](https://rustup.rs). The GNU toolchain is enough, no Visual Studio required.
+You need Windows 10 or 11 and [Claude Code](https://docs.claude.com/en/docs/claude-code).
+
+**Download:** grab `claude-agent-bar.exe` from the [latest release](https://github.com/antmrlt/claude-agent-bar/releases/latest), then run it once from a terminal:
+
+```powershell
+.\claude-agent-bar.exe install
+```
+
+The exe isn't signed, so Windows SmartScreen may warn you the first time: click *More info*, then *Run anyway*.
+
+**Or build it** with [Rust](https://rustup.rs). The GNU toolchain is enough, no Visual Studio required.
 
 ```powershell
 git clone https://github.com/antmrlt/claude-agent-bar
@@ -100,7 +110,7 @@ That's it. The bar starts, and will start with Windows from now on. Restart any 
 4. Registers the bar to start with Windows.
 5. Starts the bar.
 
-To update: quit the bar from its menu, rebuild, run `install` again.
+To update: quit the bar from its menu, download or rebuild the new exe, run `install` again.
 To remove everything: `claude-agent-bar.exe uninstall`.
 
 </details>

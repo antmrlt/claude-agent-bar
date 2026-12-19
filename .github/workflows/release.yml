@@ -1,0 +1,70 @@
+# Builds the Windows exe and publishes it as a GitHub release.
+#
+# To publish: bump `version` in Cargo.toml, commit, then
+#   git tag v0.2.0
+#   git push origin v0.2.0
+#
+# The tag must match the Cargo.toml version, otherwise the run fails.
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' |
+                      Select-Object -First 1).Matches.Groups[1].Value
+          if ($tag -ne "v$version") {
+            Write-Error "Tag $tag does not match Cargo.toml version $version"
+            exit 1
+          }
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Test
+        run: cargo test --release --locked
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/claude-agent-bar.exe dist/
+          $hash = (Get-FileHash dist/claude-agent-bar.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  claude-agent-bar.exe" | Out-File -Encoding ascii dist/claude-agent-bar.exe.sha256
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            dist/claude-agent-bar.exe dist/claude-agent-bar.exe.sha256 `
+            --title "${{ github.ref_name }}" `
+            --generate-notes
