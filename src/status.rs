@@ -58,6 +58,8 @@ pub struct Agent {
     pub transcript_path: String,
     /// Dernière réponse de l'assistant (fallback si le transcript est absent).
     pub last_response: String,
+    /// Fenêtre qui héberge la session (terminal, IDE…), en `HWND` ; 0 si inconnue.
+    pub window: u64,
 }
 
 impl Agent {
@@ -79,6 +81,7 @@ impl Agent {
             updated: n("updated"),
             transcript_path: s("transcript_path"),
             last_response: s("last_response"),
+            window: n("window"),
         })
     }
 
@@ -98,6 +101,9 @@ impl Agent {
         }
         if !self.last_response.is_empty() {
             obj["last_response"] = json!(self.last_response);
+        }
+        if self.window != 0 {
+            obj["window"] = json!(self.window);
         }
         obj
     }

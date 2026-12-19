@@ -530,6 +530,8 @@ enum HoverTarget {
     Thumb,
     Allow,
     Deny,
+    /// Pied de page d'une session en lecture seule : ouvre sa fenêtre.
+    Footer,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2061,10 +2063,12 @@ impl PopupState {
         if !self.owned {
             // Lecture seule : la session est ouverte dans une autre fenêtre.
             let waiting = self.agent.as_ref().is_some_and(|a| a.state == State::Wait);
-            let note = if waiting {
-                "Claude attend ta réponse : réponds dans la fenêtre de la session"
-            } else {
-                "Lecture seule : cette session est ouverte dans une autre fenêtre"
+            let link = self.host_window() != 0;
+            let note = match (waiting, link) {
+                (true, true) => "Claude attend ta réponse · Répondre dans sa fenêtre ↗",
+                (true, false) => "Claude attend ta réponse : réponds dans la fenêtre de la session",
+                (false, true) => "Lecture seule · Ouvrir la fenêtre de la session ↗",
+                (false, false) => "Lecture seule : cette session est ouverte dans une autre fenêtre",
             };
             let fr = rect(PAD_X, ch - READONLY_FOOTER_H, cw - PAD_X, ch - 8.0);
             let sep_y = snap(fr.top, s);
@@ -2073,7 +2077,16 @@ impl PopupState {
             if let Ok(tl) = self.dw.CreateTextLayout(&wide(note), &self.fmt_tool, fr.right - fr.left, fr.bottom - fr.top) {
                 let _ = tl.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
                 let _ = tl.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-                brush.SetColor(&if waiting { rgba(0xF5, 0xA5, 0x24, 1.0) } else { pal.muted });
+                let hovered = self.hover == HoverTarget::Footer;
+                if hovered {
+                    let _ = tl.SetUnderline(true, DWRITE_TEXT_RANGE { startPosition: 0, length: note.encode_utf16().count() as u32 });
+                }
+                brush.SetColor(&match (waiting, hovered) {
+                    (true, false) => rgba(0xF5, 0xA5, 0x24, 1.0),
+                    (true, true) => rgba(0xFF, 0xC0, 0x55, 1.0),
+                    (false, false) => pal.muted,
+                    (false, true) => pal.title,
+                });
                 rt.DrawTextLayout(pt(fr.left, fr.top), &tl, &brush, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
         } else {
@@ -2373,6 +2386,11 @@ impl PopupState {
         }
     }
 
+    /// Fenêtre de la session affichée, si on la connaît et qu'elle existe encore.
+    fn host_window(&self) -> u64 {
+        self.agent.as_ref().map(|a| a.window).filter(|&w| crate::host::is_alive(w)).unwrap_or(0)
+    }
+
     fn hit_test(&self, x: f32, y: f32) -> HoverTarget {
         let (cw, ch) = self.client_dip();
         let vp = self.viewport_rect(cw, ch, false);
@@ -2385,6 +2403,8 @@ impl PopupState {
             HoverTarget::Deny
         } else if self.owned && pt_in(self.send_rect(cw, ch), x, y) {
             HoverTarget::Send
+        } else if !self.owned && y >= ch - READONLY_FOOTER_H && self.host_window() != 0 {
+            HoverTarget::Footer
         } else if self
             .thumb_rect(cw, ch, self.is_pending())
             .is_some_and(|t| pt_in(rect(t.left - 4.0, t.top, t.right + 4.0, t.bottom), x, y))
@@ -2715,6 +2735,11 @@ extern "system" fn popup_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: L
                     p.send_pressed = false;
                     match p.hit_test(x, y) {
                         HoverTarget::Close => p.hide(),
+                        HoverTarget::Footer => {
+                            let w = p.host_window();
+                            p.hide();
+                            crate::host::focus(w);
+                        }
                         HoverTarget::Allow => p.answer_perm(true),
                         HoverTarget::Deny => p.answer_perm(false),
                         HoverTarget::Send if was_pressed => {
@@ -3078,6 +3103,48 @@ pub fn toggle(agent: &Agent, anchor_x: i32, bar_top: i32, dpi: u32) {
     }
 }
 
+/// Ouvre la popup sur `agent` sans lui donner le focus : pour l'ouverture
+/// automatique, qui ne doit pas voler la saisie en cours ailleurs.
+pub fn show_passive(agent: &Agent, anchor_x: i32, bar_top: i32, dpi: u32) {
+    unsafe {
+        if !ensure_created(dpi) {
+            return;
+        }
+        let action = with_popup(|p| {
+            let visible = IsWindowVisible(p.hwnd).as_bool() && p.anim_mode != AnimMode::Hide;
+            if visible && p.agent.as_ref().is_some_and(|a| a.id == agent.id) {
+                None
+            } else {
+                Some(p.open_for(agent.clone(), anchor_x, bar_top, dpi))
+            }
+        })
+        .flatten();
+        if let Some((hwnd, input_edit, x, start_y, w, h, animate)) = action {
+            let _ = SetWindowPos(hwnd, HWND_TOPMOST, x, start_y, w, h, SWP_NOACTIVATE);
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if animate {
+                SetTimer(hwnd, TIMER_ANIM, ANIM_TICK_MS, None);
+            }
+            with_popup(|p| p.update_live_timer());
+            let _ = RedrawWindow(input_edit, None, None, RDW_ERASE | RDW_INVALIDATE | RDW_UPDATENOW);
+        }
+    }
+}
+
+/// Une popup est-elle ouverte (sur n'importe quel agent) ?
+pub fn is_open() -> bool {
+    unsafe { with_popup(|p| IsWindowVisible(p.hwnd).as_bool() && p.anim_mode != AnimMode::Hide).unwrap_or(false) }
+}
+
+/// Referme la popup si elle affiche cet agent.
+pub fn hide_if_open_for(id: &str) {
+    if is_open_for(id) {
+        unsafe {
+            with_popup(|p| p.hide());
+        }
+    }
+}
+
 /// Met à jour l'état et la réponse affichés si la popup est ouverte.
 pub fn sync_agents(agents: &[Agent]) {
     unsafe {
@@ -3206,6 +3273,7 @@ La version installée est à jour et tourne.";
                     updated: 0,
                     transcript_path: String::new(),
                     last_response: String::new(),
+                    window: 0,
                 });
                 p.chat.items = vec![
                     ChatItem::User("Sauvegarde la position de la fenêtre entre deux lancements".into()),

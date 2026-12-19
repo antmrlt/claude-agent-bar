@@ -53,6 +53,9 @@ One small native `.exe`, written in Rust on Win32 and Direct2D. No Electron, no 
 | 🐙 **Status at a glance** | Working, waiting, done, idle or stalled, for every session: terminal, IDE or the Claude desktop app. |
 | 💬 **Live conversation** | Click an agent to read its prompts, thinking, tool calls and replies as they happen. |
 | 🧩 **Subagents too** | Subagents show up next to their session. Click one to follow its own conversation. Gemini runs (`agy -p`) are tracked as well. |
+| 🪟 **Jump to the session** | One click takes you to the terminal, IDE or app window a session runs in. |
+| 🔔 **Waiting? It pops up** | Optionally open an agent's popup the moment it needs you, without stealing focus. |
+| 🌙 **Do not disturb** | Pause for an hour or until tomorrow, set daily quiet hours, or mute one noisy project. |
 | ⌨️ **Agents without a terminal** | Start an agent from the bar, chat with it in the popup, allow or deny its permission requests in one click. |
 | 📊 **Plan quota** | See how much of your 5-hour or 7-day Claude plan window is used. |
 | 🫥 **Never in the way** | Hides during games, full-screen video and presentations. Respects the Windows animation setting. |
@@ -107,9 +110,18 @@ To remove everything: `claude-agent-bar.exe uninstall`.
 - **Hover** an agent to see its latest action, like `Edit users.ts`.
 - **Click** an agent to open its conversation above the bar. It follows the transcript as it grows and stays pinned to the bottom unless you scroll up.
 - **Click a subagent** (the small octopus next to its session) to follow what that subagent is doing.
-- **Right-click** for the menu: new agent, remove an agent, clear finished ones, settings, quit.
+- **Right-click** an agent for the menu: go to its terminal, mute its project, remove it. The menu also has new agent, clear finished ones, do not disturb, settings and quit.
 
-Sessions started elsewhere are read-only in the popup; you answer them in their own window.
+Sessions started elsewhere are read-only in the popup; you answer them in their own window. The popup's footer link (or right-click › **Go to terminal**) brings that window to the front, restoring it if minimized. In Windows Terminal it brings back the right window, but can't pick the tab.
+
+### When an agent needs you
+
+The agent turns orange and wiggles. On top of that, you can:
+
+- get a Windows notification (Notifications tab);
+- have its popup open by itself (Agents tab). It shows up without taking focus, so it never eats your typing, and closes on its own once the agent moves on.
+
+**Do not disturb** silences both. Turn it on from the right-click menu or the Notifications tab, for an hour, until 8 AM or until you turn it off. You can also set daily quiet hours. To silence just one project, right-click its agent › **Mute notifications**.
 
 ### Agents started from the bar
 
@@ -126,13 +138,17 @@ Run as many as you like.
 
 Right-click › **Settings…**, or `claude-agent-bar.exe settings`. A live preview with your real agents sits on top, and every change applies within a second.
 
+<p align="center">
+  <img src="docs/readme/settings.png" width="600" alt="Settings window, Notifications tab: notifications, sound, do not disturb and quiet hours">
+</p>
+
 | Tab | Options |
 |---|---|
 | **General** | Start with Windows · hooks · restart or quit · path to `claude` |
 | **Appearance** | Theme (auto, dark, light) · size · position · animations · quota (off, text, ring, filling mascot) |
-| **Agents** | Popup on click or hover · max agents shown (extras fold into `+N`) · hide idle · auto-remove finished · "no news" delay |
+| **Agents** | Popup on click or hover · open the popup when an agent waits · max agents shown (extras fold into `+N`) · hide idle · auto-remove finished · "no news" delay |
 | **Projects** | Animal, color and display name per project |
-| **Notifications** | Windows notification when an agent waits or finishes, with a sound of your choice |
+| **Notifications** | Windows notification when an agent waits or finishes · sound · do not disturb · quiet hours |
 
 Settings live in `~/.claude/agent-bar-settings.json`.
 
@@ -170,9 +186,12 @@ One file per session in `~/.claude/agent-status/`. Times are Unix seconds. `Sess
   "detail": "Edit users.ts",
   "since": 1797687000,
   "started": 1797686000,
-  "updated": 1797687130
+  "updated": 1797687130,
+  "window": 264348
 }
 ```
+
+`window` is the handle of the window the session runs in, found by walking up the hook's parent processes. It is left out when unknown.
 
 </details>
 
@@ -199,6 +218,7 @@ Handy for testing without touching your real setup.
 | `src/markdown.rs` | Markdown rendering in the popup |
 | `src/subagents.rs` | Claude and Gemini subagents |
 | `src/hook.rs` · `src/status.rs` | Hook command and state files |
+| `src/host.rs` | Finds the window a session runs in, and brings it to the front |
 | `src/owned.rs` | Agents started from the bar, permission requests |
 | `src/quota.rs` | Plan quota and status line |
 | `src/settings.rs` · `src/settings_ui.rs` | Settings file and window |

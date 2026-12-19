@@ -73,6 +73,7 @@ impl Sub {
             updated: self.ended.max(self.started),
             transcript_path: self.transcript.clone(),
             last_response: String::new(),
+            window: parent.window,
         })
     }
 }

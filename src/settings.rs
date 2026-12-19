@@ -65,13 +65,18 @@ pub struct Project {
     pub animal: Option<Animal>,
     /// `None` : la couleur d'origine de l'animal.
     pub color: Option<Rgb>,
+    /// Notifications et ouverture automatique coupées pour ce projet.
+    pub muted: bool,
 }
 
 impl Project {
     fn is_default(&self) -> bool {
-        self.name.is_empty() && self.animal.is_none() && self.color.is_none()
+        self.name.is_empty() && self.animal.is_none() && self.color.is_none() && !self.muted
     }
 }
+
+/// « Ne pas déranger » jusqu'à ce qu'on le désactive.
+pub const DND_FOREVER: u64 = u64::MAX;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -99,6 +104,12 @@ pub struct Settings {
     pub notify_done: bool,
     pub notify_sound: bool,
     pub popup_on_hover: bool,
+    /// Ouvre la popup d'un agent dès qu'il attend une réponse.
+    pub popup_on_wait: bool,
+    /// « Ne pas déranger » jusqu'à cette heure (secondes Unix) ; 0 = désactivé.
+    pub dnd_until: u64,
+    /// Heures calmes, `début × 100 + fin` en heures locales (2208 : 22 h – 8 h) ; 0 = aucune.
+    pub quiet_hours: u32,
     /// Vide : détection automatique.
     pub claude_exe: String,
 }
@@ -124,6 +135,9 @@ impl Default for Settings {
             notify_done: false,
             notify_sound: true,
             popup_on_hover: false,
+            popup_on_wait: false,
+            dnd_until: 0,
+            quiet_hours: 0,
             claude_exe: String::new(),
         }
     }
@@ -172,6 +186,7 @@ impl Settings {
                     name: f("name").trim().to_string(),
                     animal: Animal::from_id(f("animal")),
                     color: octo::parse_hex(f("color")),
+                    muted: p.get("muted").and_then(Value::as_bool) == Some(true),
                 });
             }
         }
@@ -211,6 +226,9 @@ impl Settings {
             notify_done: b("notify_done", d.notify_done),
             notify_sound: b("notify_sound", d.notify_sound),
             popup_on_hover: s("popup_open") == "hover",
+            popup_on_wait: b("popup_on_wait", d.popup_on_wait),
+            dnd_until: v.get("dnd_until").and_then(Value::as_u64).unwrap_or(0),
+            quiet_hours: parse_quiet(s("quiet_hours")),
             claude_exe: s("claude_exe").to_string(),
         }
     }
@@ -229,6 +247,9 @@ impl Settings {
                 }
                 if let Some(c) = p.color {
                     o.insert("color".into(), json!(octo::to_hex(c)));
+                }
+                if p.muted {
+                    o.insert("muted".into(), json!(true));
                 }
                 (p.key.clone(), Value::Object(o))
             })
@@ -257,6 +278,9 @@ impl Settings {
             "notify_done": self.notify_done,
             "notify_sound": self.notify_sound,
             "popup_open": if self.popup_on_hover { "hover" } else { "click" },
+            "popup_on_wait": self.popup_on_wait,
+            "dnd_until": self.dnd_until,
+            "quiet_hours": if self.quiet_hours == 0 { "off".to_string() } else { format!("{}-{}", self.quiet_hours / 100, self.quiet_hours % 100) },
             "claude_exe": self.claude_exe,
         })
     }
@@ -330,6 +354,20 @@ impl Settings {
         (animal, color)
     }
 
+    /// « Ne pas déranger » en cours (activé à la main ou heures calmes) ?
+    pub fn dnd_active(&self, now: u64) -> bool {
+        self.dnd_until > now || in_quiet_hours(self.quiet_hours, local_minutes())
+    }
+
+    /// Faut-il taire ce projet maintenant (pas de notification ni d'ouverture auto) ?
+    pub fn silenced(&self, project: &str, now: u64) -> bool {
+        self.project(project).is_some_and(|p| p.muted) || self.dnd_active(now)
+    }
+
+    pub fn is_muted(&self, project: &str) -> bool {
+        self.project(project).is_some_and(|p| p.muted)
+    }
+
     /// Thème clair ? `Auto` suit la couleur de la barre des tâches.
     pub fn light(&self) -> bool {
         match self.theme {
@@ -338,6 +376,42 @@ impl Settings {
             Theme::Auto => taskbar_is_light(),
         }
     }
+}
+
+/// « 22-8 » → 2208 ; « off », vide ou invalide → 0.
+fn parse_quiet(s: &str) -> u32 {
+    let Some((a, b)) = s.split_once('-') else { return 0 };
+    match (a.trim().parse::<u32>(), b.trim().parse::<u32>()) {
+        (Ok(a), Ok(b)) if a < 24 && b < 24 && a != b => a * 100 + b,
+        _ => 0,
+    }
+}
+
+/// `minutes` (depuis minuit) tombe-t-il dans la plage `début × 100 + fin` ?
+/// La plage peut passer minuit (22 h – 8 h).
+pub fn in_quiet_hours(code: u32, minutes: u32) -> bool {
+    let (start, end) = (code / 100 * 60, code % 100 * 60);
+    if code == 0 || start == end {
+        false
+    } else if start < end {
+        (start..end).contains(&minutes)
+    } else {
+        minutes >= start || minutes < end
+    }
+}
+
+/// Minutes écoulées depuis minuit, heure locale.
+pub fn local_minutes() -> u32 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    t.wHour as u32 * 60 + t.wMinute as u32
+}
+
+/// Secondes jusqu'à la prochaine fois qu'il sera `hour` h pile, heure locale.
+pub fn secs_until_local_hour(hour: u32) -> u64 {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let now = t.wHour as i64 * 3600 + t.wMinute as i64 * 60 + t.wSecond as i64;
+    let d = (hour as i64 * 3600 - now).rem_euclid(86_400);
+    if d == 0 { 86_400 } else { d as u64 }
 }
 
 pub fn taskbar_is_light() -> bool {
@@ -404,6 +478,10 @@ mod tests {
         s.position = Position::Right;
         s.max_agents = 6;
         s.popup_on_hover = true;
+        s.popup_on_wait = true;
+        s.dnd_until = DND_FOREVER;
+        s.quiet_hours = 2208;
+        s.edit_project("bruyant", |p| p.muted = true);
         s.set_rename("api-backend", "API");
         s.avatars = Avatars::PerProject;
         s.edit_project("site", |p| {
@@ -421,6 +499,34 @@ mod tests {
 
         let old = json!({ "renames": { "api-backend": "API" } });
         assert_eq!(Settings::from_json(&old).display_name("api-backend"), "API");
+    }
+
+    #[test]
+    fn quiet_hours_wrap_around_midnight() {
+        assert!(in_quiet_hours(2208, 23 * 60));
+        assert!(in_quiet_hours(2208, 7 * 60 + 59));
+        assert!(!in_quiet_hours(2208, 8 * 60));
+        assert!(!in_quiet_hours(2208, 12 * 60));
+        assert!(in_quiet_hours(1317, 14 * 60));
+        assert!(!in_quiet_hours(1317, 17 * 60));
+        assert!(!in_quiet_hours(0, 0));
+        assert_eq!(parse_quiet("22-8"), 2208);
+        assert_eq!(parse_quiet("off"), 0);
+        assert_eq!(parse_quiet("8-8"), 0);
+        assert_eq!(parse_quiet("25-3"), 0);
+    }
+
+    #[test]
+    fn muting_a_project_silences_it_only() {
+        let mut s = Settings::default();
+        s.edit_project("bruyant", |p| p.muted = true);
+        assert!(s.silenced("bruyant", 0));
+        assert!(!s.silenced("calme", 0));
+        s.dnd_until = 100;
+        assert!(s.silenced("calme", 50));
+        assert!(!s.silenced("calme", 150));
+        s.edit_project("bruyant", |p| p.muted = false);
+        assert!(s.projects.is_empty());
     }
 
     #[test]

@@ -80,6 +80,13 @@ fn handle(v: &Value, headless: bool) {
     };
 
     let now = status::now();
+    // Fenêtre de la session, cherchée une fois puis gardée tant qu'elle existe.
+    // Les agents lancés depuis la barre n'en ont pas : leur fenêtre, c'est la popup.
+    let window = match &existing {
+        Some(a) if crate::host::is_alive(a.window) => a.window,
+        _ if headless || std::env::var_os(owned::OWNED_ENV).is_some() => 0,
+        _ => crate::host::find_for_current_process(),
+    };
     let cwd = s("cwd").to_string();
     let transcript_path = s("transcript_path").to_string();
     let last_msg = s("last_assistant_message").to_string();
@@ -113,6 +120,7 @@ fn handle(v: &Value, headless: bool) {
         id,
         state,
         detail,
+        window,
     };
     status::write(&agent);
     // Après le fichier de la session : la barre jette les sous-agents orphelins.

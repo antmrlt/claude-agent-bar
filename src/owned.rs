@@ -112,6 +112,7 @@ fn create_with_id(id: String, cwd: &str, project: String, detail: &str) -> Agent
         updated: now,
         transcript_path: String::new(),
         last_response: String::new(),
+        window: 0,
     };
     let _ = fs::create_dir_all(status::status_dir());
     let _ = fs::write(marker(&id), cwd);

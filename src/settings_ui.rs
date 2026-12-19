@@ -128,6 +128,7 @@ enum Tk {
     HideIdle,
     NotifyWait,
     NotifyDone,
+    PopupOnWait,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -147,6 +148,7 @@ enum Lk {
     RemoveDone,
     Stale,
     Sound,
+    Quiet,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -163,6 +165,9 @@ enum Btn {
     AutoExe,
     /// Rend au projet ouvert le nom de son dossier.
     ResetName,
+    DndHour,
+    DndMorning,
+    DndOff,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -216,6 +221,7 @@ fn select_opts(lk: Lk) -> &'static [(&'static str, u32)] {
         Lk::RemoveDone => &[("Après 10 min", 10), ("Après 30 min", 30), ("Après 1 h", 60), ("Jamais", 0)],
         Lk::Stale => &[("5 min", 5), ("15 min", 15), ("1 h", 60)],
         Lk::Sound => &[("Aucun", 0), ("Son de Windows", 1)],
+        Lk::Quiet => &[("Aucune", 0), ("22 h – 8 h", 2208), ("23 h – 7 h", 2307), ("21 h – 9 h", 2109), ("20 h – 8 h", 2008)],
     }
 }
 
@@ -288,7 +294,7 @@ struct Ui {
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
     f: Fmts,
-    rt: Option<ID2D1HwndRenderTarget>,
+    rt: Option<ID2D1DCRenderTarget>,
     dpi: u32,
     s: Settings,
     tab: usize,
@@ -381,7 +387,27 @@ impl Ui {
         let hooks = install::hooks_installed();
         let autostart = settings::autostart::enabled();
         let bar_running = bar_window().is_some();
-        let changed = agents != self.agents || hooks != self.hooks || autostart != self.autostart || bar_running != self.bar_running;
+        let mut changed = agents != self.agents || hooks != self.hooks || autostart != self.autostart || bar_running != self.bar_running;
+        // La barre écrit aussi ces réglages (menu du clic droit) : on les reprend
+        // pour ne pas les écraser au prochain enregistrement.
+        let disk = settings::load();
+        if disk.dnd_until != self.s.dnd_until {
+            self.s.dnd_until = disk.dnd_until;
+            changed = true;
+        }
+        let muted = |s: &Settings| s.projects.iter().filter(|p| p.muted).map(|p| p.key.clone()).collect::<Vec<_>>();
+        let (want, have) = (muted(&disk), muted(&self.s));
+        if want != have {
+            for k in have.iter().chain(want.iter()) {
+                let m = want.contains(k);
+                self.s.edit_project(k, |p| p.muted = m);
+            }
+            changed = true;
+        }
+        // Le décompte « Encore 42 min » avance.
+        if self.tab == 4 && self.s.dnd_until > status::now() {
+            changed = true;
+        }
         self.agents = agents;
         self.hooks = hooks;
         self.autostart = autostart;
@@ -429,6 +455,7 @@ impl Ui {
             Tk::HideIdle => self.s.hide_idle,
             Tk::NotifyWait => self.s.notify_wait,
             Tk::NotifyDone => self.s.notify_done,
+            Tk::PopupOnWait => self.s.popup_on_wait,
         }
     }
 
@@ -446,6 +473,7 @@ impl Ui {
             Tk::HideIdle => self.s.hide_idle = !self.s.hide_idle,
             Tk::NotifyWait => self.s.notify_wait = !self.s.notify_wait,
             Tk::NotifyDone => self.s.notify_done = !self.s.notify_done,
+            Tk::PopupOnWait => self.s.popup_on_wait = !self.s.popup_on_wait,
         }
         self.save();
     }
@@ -496,6 +524,7 @@ impl Ui {
             Lk::RemoveDone => self.s.remove_done_after,
             Lk::Stale => self.s.stale_after,
             Lk::Sound => self.s.notify_sound as u32,
+            Lk::Quiet => self.s.quiet_hours,
         }
     }
 
@@ -514,6 +543,7 @@ impl Ui {
             Lk::RemoveDone => self.s.remove_done_after = v,
             Lk::Stale => self.s.stale_after = v.max(1),
             Lk::Sound => self.s.notify_sound = v != 0,
+            Lk::Quiet => self.s.quiet_hours = v,
         }
         self.save();
     }
@@ -578,6 +608,11 @@ impl Ui {
                     "Les autres vont dans une case « +N » ; ceux qui attendent restent visibles.",
                     Ctl::Select(Lk::MaxAgents),
                 ),
+                Row::new(
+                    "Ouvrir la popup quand un agent attend",
+                    "Sans voler le focus ; elle se referme une fois la réponse donnée.",
+                    Ctl::Toggle(Tk::PopupOnWait),
+                ),
                 Row::new("Masquer les sessions au repos", "Sessions ouvertes sans demande en cours.", Ctl::Toggle(Tk::HideIdle)),
                 Row::new("Retirer les agents qui ont fini", "Ils quittent la barre après ce délai.", Ctl::Select(Lk::RemoveDone)),
                 Row::new("Afficher « Sans nouvelles » après", "Quand un agent qui travaille ne donne plus signe de vie.", Ctl::Select(Lk::Stale)),
@@ -595,10 +630,30 @@ impl Ui {
                     Ctl::Select(Lk::Sound),
                 );
                 sound.disabled = silent;
+                let now = status::now();
+                let dnd = if self.s.dnd_until > now {
+                    let left = if self.s.dnd_until == settings::DND_FOREVER {
+                        "● Activé".to_string()
+                    } else {
+                        format!("● Encore {}", crate::bar::short_duration(self.s.dnd_until - now))
+                    };
+                    Row::new("Ne pas déranger", "Ni notification ni popup automatique.", Ctl::Status(left, ACCENT)).btn("Désactiver", Btn::DndOff)
+                } else {
+                    Row::new("Ne pas déranger", "Ni notification ni popup automatique.", Ctl::None)
+                        .btn("1 heure", Btn::DndHour)
+                        .btn("Jusqu'à demain 8 h", Btn::DndMorning)
+                };
                 vec![
                     Row::new("Quand un agent attend ta réponse", "Notification Windows avec le nom du projet.", Ctl::Toggle(Tk::NotifyWait)),
                     Row::new("Quand un agent a fini", "Utile pour les longues tâches.", Ctl::Toggle(Tk::NotifyDone)),
                     sound,
+                    dnd,
+                    Row::new("Heures calmes", "« Ne pas déranger » chaque jour sur cette plage.", Ctl::Select(Lk::Quiet)),
+                    Row::new(
+                        "Couper un seul projet",
+                        "Clic droit sur son agent dans la barre › Couper les notifications.",
+                        Ctl::None,
+                    ),
                 ]
             }
         }
@@ -673,31 +728,31 @@ impl Ui {
 
     // ----- Dessin -----
 
-    unsafe fn create_target(&self) -> Option<ID2D1HwndRenderTarget> {
-        let mut rc = RECT::default();
-        let _ = GetClientRect(self.hwnd, &mut rc);
+    /// Cible liée au DC de `WM_PAINT`. Une `ID2D1HwndRenderTarget` dessinait
+    /// sans erreur mais rien n'arrivait à l'écran sur certaines machines.
+    unsafe fn create_target(&self) -> Option<ID2D1DCRenderTarget> {
         let props = D2D1_RENDER_TARGET_PROPERTIES {
             r#type: D2D1_RENDER_TARGET_TYPE_DEFAULT,
-            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+            pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE },
             dpiX: self.dpi as f32,
             dpiY: self.dpi as f32,
             usage: D2D1_RENDER_TARGET_USAGE_NONE,
             minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
         };
-        let hprops = D2D1_HWND_RENDER_TARGET_PROPERTIES {
-            hwnd: self.hwnd,
-            pixelSize: D2D_SIZE_U { width: (rc.right - rc.left).max(1) as u32, height: (rc.bottom - rc.top).max(1) as u32 },
-            presentOptions: D2D1_PRESENT_OPTIONS_NONE,
-        };
-        self.d2d.CreateHwndRenderTarget(&props, &hprops).ok()
+        self.d2d.CreateDCRenderTarget(&props).ok()
     }
 
-    fn render(&mut self) {
+    fn render(&mut self, hdc: HDC) {
         unsafe {
             if self.rt.is_none() {
                 self.rt = self.create_target();
             }
             let Some(rt) = self.rt.clone() else { return };
+            let mut rc = RECT::default();
+            let _ = GetClientRect(self.hwnd, &mut rc);
+            if rt.BindDC(hdc, &rc).is_err() {
+                return;
+            }
             let Ok(br) = rt.CreateSolidColorBrush(&c(TEXT), None) else { return };
             let rt: ID2D1RenderTarget = rt.cast().unwrap();
             self.hits.clear();
@@ -1515,6 +1570,16 @@ unsafe fn perform(hwnd: HWND, a: Action) {
                     u.invalidate();
                 });
             }
+            Btn::DndHour | Btn::DndMorning | Btn::DndOff => {
+                with_ui(|u| {
+                    u.s.dnd_until = match b {
+                        Btn::DndHour => status::now() + 3600,
+                        Btn::DndMorning => status::now() + settings::secs_until_local_hour(8),
+                        _ => 0,
+                    };
+                    u.save();
+                });
+            }
             Btn::ResetName => {
                 with_ui(|u| {
                     u.finish_edit(false);
@@ -1561,19 +1626,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 BeginPaint(hwnd, &mut ps);
-                with_ui(|u| u.render());
+                with_ui(|u| u.render(ps.hdc));
                 let _ = EndPaint(hwnd, &ps);
                 LRESULT(0)
             }
             WM_ERASEBKGND => LRESULT(1),
-            WM_SIZE => {
-                with_ui(|u| {
-                    if let Some(rt) = &u.rt {
-                        let _ = rt.Resize(&D2D_SIZE_U { width: lo(lparam.0) as u32, height: hi(lparam.0) as u32 });
-                    }
-                });
-                LRESULT(0)
-            }
             WM_TIMER => {
                 match wparam.0 {
                     TIMER_REFRESH => {

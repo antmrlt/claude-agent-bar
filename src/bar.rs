@@ -109,6 +109,8 @@ const HOVER_MS: u32 = 450;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_APP_RENDER: u32 = WM_APP + 1;
 const WM_APP_TRAY: u32 = WM_APP + 2;
+/// Un agent vient de se mettre à attendre : ouvrir sa popup (`App::wait_open`).
+const WM_APP_OPEN_WAIT: u32 = WM_APP + 3;
 
 const CMD_REMOVE: usize = 1;
 const CMD_REMOVE_DONE: usize = 2;
@@ -116,6 +118,12 @@ const CMD_QUIT: usize = 3;
 const CMD_SETTINGS: usize = 4;
 const CMD_NEW_AGENT: usize = 5;
 const CMD_NEW_CHAT: usize = 6;
+const CMD_FOCUS: usize = 7;
+const CMD_MUTE: usize = 8;
+const CMD_DND_HOUR: usize = 9;
+const CMD_DND_MORNING: usize = 10;
+const CMD_DND_FOREVER: usize = 11;
+const CMD_DND_OFF: usize = 12;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> D2D1_COLOR_F {
@@ -552,6 +560,10 @@ struct App {
     last_states: std::collections::HashMap<String, State>,
     states_ready: bool,
     tray_on: bool,
+    /// Agent à ouvrir automatiquement au prochain `WM_APP_OPEN_WAIT`.
+    wait_open: Option<String>,
+    /// Agent dont la popup a été ouverte automatiquement : refermée quand il n'attend plus.
+    auto_opened: Option<String>,
 }
 
 static TASKBAR_CREATED_MSG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -703,6 +715,8 @@ impl App {
             spans_age: u32::MAX,
             last_states: std::collections::HashMap::new(),
             states_ready: false,
+            wait_open: None,
+            auto_opened: None,
             tray_on: false,
         };
         app.anchor = app.compute_anchor(0);
@@ -803,10 +817,17 @@ impl App {
     /// Prévient quand un agent se met à attendre ou finit.
     fn check_transitions(&mut self) {
         let mut seen = std::collections::HashMap::new();
+        let now = status::now();
         for a in &self.agents {
             let prev = self.last_states.get(&a.id).copied();
-            if self.states_ready && prev != Some(a.state) {
+            if self.states_ready && prev != Some(a.state) && !self.s.silenced(&a.project, now) {
                 let name = self.s.display_name(&a.project).to_string();
+                if a.state == State::Wait && self.s.popup_on_wait && !self.hidden {
+                    self.wait_open = Some(a.id.clone());
+                    unsafe {
+                        let _ = PostMessageW(self.hwnd, WM_APP_OPEN_WAIT, WPARAM(0), LPARAM(0));
+                    }
+                }
                 if a.state == State::Wait && self.s.notify_wait {
                     let body = if a.detail.is_empty() { "Claude a besoin de toi." } else { a.detail.as_str() };
                     self.notify(&format!("{name} attend ta réponse"), body);
@@ -1239,6 +1260,15 @@ impl App {
         self.agents = agents;
         self.subs = subs;
         self.check_transitions();
+        // Popup ouverte d'office : refermée dès que l'agent n'attend plus.
+        if let Some(id) = &self.auto_opened {
+            if !self.agents.iter().any(|a| &a.id == id && a.state == State::Wait) {
+                popup::hide_if_open_for(id);
+                self.auto_opened = None;
+            } else if !popup::is_open_for(id) {
+                self.auto_opened = None;
+            }
+        }
         if views != self.views || redraw {
             // La case survolée garde le survol même si elle change de place.
             let hovered = self.hover.and_then(|i| self.views.get(i)).map(view_key);
@@ -1677,17 +1707,70 @@ impl App {
     }
 }
 
+/// L'agent sous le curseur au clic droit.
+struct MenuTarget {
+    id: String,
+    name: String,
+    project: String,
+    window: u64,
+}
+
+/// « 1 h 05 », « 42 min ».
+pub fn short_duration(secs: u64) -> String {
+    let m = secs.div_ceil(60);
+    match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
+}
+
 /// Menu du clic droit. Renvoie la commande choisie (0 si aucune).
-unsafe fn show_menu(hwnd: HWND, x: i32, y: i32, target: Option<&str>) -> usize {
+unsafe fn show_menu(hwnd: HWND, x: i32, y: i32, target: Option<&MenuTarget>, s: &Settings) -> usize {
     let Ok(menu) = CreatePopupMenu() else { return 0 };
+    let mut labels: Vec<HSTRING> = Vec::new();
+    let mut add = |m: HMENU, flags: MENU_ITEM_FLAGS, id: usize, text: String| {
+        labels.push(HSTRING::from(text));
+        let _ = AppendMenuW(m, flags, id, labels.last().unwrap());
+    };
     let _ = AppendMenuW(menu, MF_STRING, CMD_NEW_AGENT, w!("Nouvel agent…"));
     let _ = AppendMenuW(menu, MF_STRING, CMD_NEW_CHAT, w!("Nouvelle discussion"));
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-    let remove_label = target.map(|name| HSTRING::from(format!("Retirer « {name} »")));
-    if let Some(label) = &remove_label {
-        let _ = AppendMenuW(menu, MF_STRING, CMD_REMOVE, label);
+    if let Some(t) = target {
+        let focus = if crate::host::is_alive(t.window) { MF_STRING } else { MF_STRING | MF_GRAYED };
+        let _ = AppendMenuW(menu, focus, CMD_FOCUS, w!("Aller au terminal"));
+        let mute = if s.is_muted(&t.project) { MF_STRING | MF_CHECKED } else { MF_STRING };
+        add(menu, mute, CMD_MUTE, format!("Couper les notifications de « {} »", t.name));
+        add(menu, MF_STRING, CMD_REMOVE, format!("Retirer « {} »", t.name));
     }
     let _ = AppendMenuW(menu, MF_STRING, CMD_REMOVE_DONE, w!("Retirer les agents qui ont fini"));
+    let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+
+    // Ne pas déranger.
+    if let Ok(dnd) = CreatePopupMenu() {
+        let now = status::now();
+        let quiet = crate::settings::in_quiet_hours(s.quiet_hours, crate::settings::local_minutes());
+        if s.dnd_until > now {
+            let state = if s.dnd_until == crate::settings::DND_FOREVER {
+                "Activé jusqu'à ce que tu le désactives".to_string()
+            } else {
+                format!("Activé encore {}", short_duration(s.dnd_until - now))
+            };
+            add(dnd, MF_STRING | MF_GRAYED, 0, state);
+            let _ = AppendMenuW(dnd, MF_STRING, CMD_DND_OFF, w!("Désactiver"));
+        } else {
+            if quiet {
+                add(dnd, MF_STRING | MF_GRAYED, 0, format!("Heures calmes en cours (jusqu'à {} h)", s.quiet_hours % 100));
+                let _ = AppendMenuW(dnd, MF_SEPARATOR, 0, PCWSTR::null());
+            }
+            let _ = AppendMenuW(dnd, MF_STRING, CMD_DND_HOUR, w!("Pendant 1 heure"));
+            let _ = AppendMenuW(dnd, MF_STRING, CMD_DND_MORNING, w!("Jusqu'à demain 8 h"));
+            let _ = AppendMenuW(dnd, MF_STRING, CMD_DND_FOREVER, w!("Jusqu'à ce que je le désactive"));
+        }
+        let on = s.dnd_until > now || quiet;
+        let flags = if on { MF_POPUP | MF_CHECKED } else { MF_POPUP };
+        add(menu, flags, dnd.0 as usize, "Ne pas déranger".to_string());
+    }
     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS, w!("Réglages…"));
     let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, w!("Quitter"));
@@ -1697,24 +1780,51 @@ unsafe fn show_menu(hwnd: HWND, x: i32, y: i32, target: Option<&str>) -> usize {
     cmd.0 as usize
 }
 
+/// Modifie le fichier de réglages (la barre le relit au passage suivant).
+fn change_settings(f: impl FnOnce(&mut Settings)) {
+    let mut s = crate::settings::load();
+    f(&mut s);
+    let _ = s.save();
+}
+
 /// Ouvre le menu à (x, y) et exécute la commande choisie.
 unsafe fn run_menu(hwnd: HWND, x: i32, y: i32) {
     let target = with_app(|a| {
-        a.item_at_screen(x, y)
+        let v = a
+            .item_at_screen(x, y)
             .and_then(|i| a.views.get(i))
-            .filter(|v| !v.id.is_empty() && !v.id.starts_with('#') && v.sub.is_none())
-            .map(|v| (v.id.clone(), v.name.clone()))
+            .filter(|v| !v.id.is_empty() && !v.id.starts_with('#') && v.sub.is_none())?;
+        let agent = a.agents.iter().find(|ag| ag.id == v.id)?;
+        Some(MenuTarget { id: v.id.clone(), name: v.name.clone(), project: agent.project.clone(), window: agent.window })
     })
     .flatten();
+    let s = with_app(|a| a.s.clone()).unwrap_or_default();
     // Le menu fait tourner sa propre boucle de messages : on ne
     // garde pas l'état emprunté pendant qu'il est ouvert.
-    match show_menu(hwnd, x, y, target.as_ref().map(|t| t.1.as_str())) {
+    match show_menu(hwnd, x, y, target.as_ref(), &s) {
         CMD_REMOVE => {
-            if let Some((id, _)) = &target {
-                status::remove(id);
+            if let Some(t) = &target {
+                status::remove(&t.id);
             }
             with_app(|a| a.poll());
         }
+        CMD_FOCUS => {
+            if let Some(t) = &target {
+                crate::host::focus(t.window);
+            }
+        }
+        CMD_MUTE => {
+            if let Some(t) = &target {
+                change_settings(|s| {
+                    let muted = s.is_muted(&t.project);
+                    s.edit_project(&t.project, |p| p.muted = !muted);
+                });
+            }
+        }
+        CMD_DND_HOUR => change_settings(|s| s.dnd_until = status::now() + 3600),
+        CMD_DND_MORNING => change_settings(|s| s.dnd_until = status::now() + crate::settings::secs_until_local_hour(8)),
+        CMD_DND_FOREVER => change_settings(|s| s.dnd_until = crate::settings::DND_FOREVER),
+        CMD_DND_OFF => change_settings(|s| s.dnd_until = 0),
         CMD_REMOVE_DONE => {
             status::remove_done();
             with_app(|a| a.poll());
@@ -1752,6 +1862,11 @@ unsafe fn open_new_agent(hwnd: HWND, x: i32, agent: Agent) {
 
 /// Ouvre la popup de l'agent de la case `idx`. `toggle` : la referme si elle l'affiche déjà.
 unsafe fn open_popup(hwnd: HWND, idx: usize, toggle: bool) {
+    open_popup_with(hwnd, idx, toggle, false);
+}
+
+/// `passive` : sans prendre le focus (ouverture automatique).
+unsafe fn open_popup_with(hwnd: HWND, idx: usize, toggle: bool, passive: bool) {
     let target = with_app(|a| {
         let scale = a.scale();
         let view = a.views.get(idx)?;
@@ -1769,7 +1884,9 @@ unsafe fn open_popup(hwnd: HWND, idx: usize, toggle: bool) {
     })
     .flatten();
     if let Some((agent, anchor_x, bar_top, dpi)) = target {
-        if toggle || !popup::is_open_for(&agent.id) {
+        if passive {
+            popup::show_passive(&agent, anchor_x, bar_top, dpi);
+        } else if toggle || !popup::is_open_for(&agent.id) {
             popup::toggle(&agent, anchor_x, bar_top, dpi);
         }
     }
@@ -1835,6 +1952,24 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM)
                     (x, y) = (pt.x, pt.y);
                 }
                 run_menu(hwnd, x, y);
+                LRESULT(0)
+            }
+            WM_APP_OPEN_WAIT => {
+                // Pas par-dessus une popup déjà ouverte : on ne coupe pas une lecture.
+                let target = with_app(|a| {
+                    let id = a.wait_open.take()?;
+                    let idx = a.views.iter().position(|v| v.id == id && v.sub.is_none())?;
+                    Some((id, idx))
+                })
+                .flatten();
+                if let Some((id, idx)) = target {
+                    if !popup::is_open() {
+                        open_popup_with(hwnd, idx, false, true);
+                        if popup::is_open_for(&id) {
+                            with_app(|a| a.auto_opened = Some(id));
+                        }
+                    }
+                }
                 LRESULT(0)
             }
             WM_APP_TRAY => {
@@ -1990,6 +2125,7 @@ mod tests {
             updated: 100,
             transcript_path: String::new(),
             last_response: String::new(),
+            window: 0,
         };
         let sub = |id: &str, parent: &str, kind: Kind| Sub {
             id: id.into(),

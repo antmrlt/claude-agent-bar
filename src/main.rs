@@ -3,6 +3,7 @@
 
 mod bar;
 mod hook;
+mod host;
 mod install;
 mod markdown;
 mod octo;
